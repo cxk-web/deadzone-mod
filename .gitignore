@@ -1,0 +1,13 @@
+/backups/
+/build/
+/dist/
+*.exe
+*.dll
+*.pdb
+*.log
+*.dmp
+*.zip
+*.obj
+*.o
+__pycache__/
+.vs/
