@@ -10,10 +10,53 @@
 #include <cmath>
 #include <atomic>
 #include <string>
+#include <thread>
 #include <vector>
 #include "menu_pages.h"
 
 using namespace dz_mod;
+
+static void OpenExternalUrl(const wchar_t* url) {
+    if (!url || !url[0]) return;
+    std::wstring u(url);
+    std::thread([u]() {
+        HMODULE hShell = LoadLibraryW(L"shell32.dll");
+        if (!hShell) return;
+        using ShellExecWFn = HINSTANCE(WINAPI*)(HWND, LPCWSTR, LPCWSTR, LPCWSTR, LPCWSTR, INT);
+        auto fn = (ShellExecWFn)(void*)GetProcAddress(hShell, "ShellExecuteW");
+        if (fn) fn(nullptr, L"open", u.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }).detach();
+}
+
+static void DrawGitHubIcon(Graphics& g, float cx, float cy, float r, Color col) {
+    SolidBrush br(col);
+    g.FillEllipse(&br, cx - r * 0.62f, cy - r * 0.56f, r * 1.24f, r * 0.96f);
+    PointF earL[3] = { {cx - r * 0.54f, cy - r * 0.24f}, {cx - r * 0.48f, cy - r * 0.84f}, {cx - r * 0.14f, cy - r * 0.50f} };
+    PointF earR[3] = { {cx + r * 0.54f, cy - r * 0.24f}, {cx + r * 0.48f, cy - r * 0.84f}, {cx + r * 0.14f, cy - r * 0.50f} };
+    g.FillPolygon(&br, earL, 3);
+    g.FillPolygon(&br, earR, 3);
+    g.FillEllipse(&br, cx - r * 0.42f, cy + r * 0.22f, r * 0.84f, r * 0.68f);
+    Pen tail(col, std::max(1.6f, r * 0.19f));
+    tail.SetStartCap(LineCapRound);
+    tail.SetEndCap(LineCapRound);
+    g.DrawBezier(&tail, cx - r * 0.34f, cy + r * 0.58f, cx - r * 0.72f, cy + r * 0.68f,
+                 cx - r * 0.78f, cy + r * 0.28f, cx - r * 0.96f, cy + r * 0.30f);
+}
+
+static void DrawBugIcon(Graphics& g, float cx, float cy, float r, Color col) {
+    Pen pen(col, 1.45f);
+    SolidBrush br(col);
+    g.DrawEllipse(&pen, cx - r * 0.44f, cy - r * 0.32f, r * 0.88f, r * 0.98f);
+    g.FillEllipse(&br,  cx - r * 0.28f, cy - r * 0.68f, r * 0.56f, r * 0.44f);
+    g.DrawLine(&pen, cx - r * 0.16f, cy - r * 0.64f, cx - r * 0.44f, cy - r * 0.92f);
+    g.DrawLine(&pen, cx + r * 0.16f, cy - r * 0.64f, cx + r * 0.44f, cy - r * 0.92f);
+    g.DrawLine(&pen, cx - r * 0.44f, cy - r * 0.10f, cx - r * 0.82f, cy - r * 0.26f);
+    g.DrawLine(&pen, cx + r * 0.44f, cy - r * 0.10f, cx + r * 0.82f, cy - r * 0.26f);
+    g.DrawLine(&pen, cx - r * 0.46f, cy + r * 0.18f, cx - r * 0.86f, cy + r * 0.18f);
+    g.DrawLine(&pen, cx + r * 0.46f, cy + r * 0.18f, cx + r * 0.86f, cy + r * 0.18f);
+    g.DrawLine(&pen, cx - r * 0.40f, cy + r * 0.46f, cx - r * 0.78f, cy + r * 0.68f);
+    g.DrawLine(&pen, cx + r * 0.40f, cy + r * 0.46f, cx + r * 0.78f, cy + r * 0.68f);
+}
 
 static HMODULE g_self = nullptr;
 static HWND    g_ov   = nullptr;
@@ -86,14 +129,14 @@ static void DrawMenu(Graphics& g, int w, int h) {
     g_menuY = std::max(8.f, std::min((float)h - mh - 8.f, g_menuY));
     float x = g_menuX, y = g_menuY;
 
-    // Outer 8px soft shadow + dark-glass panel
-    FillRound(g, RectF(x - 8, y - 8, mw + 16, mh + 16), 18, Color(110, 0, 0, 0));
-    FillRound(g, RectF(x, y, mw, mh), 12, Panel(248));
-    StrokeRound(g, RectF(x + 0.5f, y + 0.5f, mw - 1, mh - 1), 12, Color(160, 152, 130, 255), 1.5f);
+    // Outer 8px soft shadow + soft charcoal panel
+    FillRound(g, RectF(x - 8, y - 8, mw + 16, mh + 16), 18, Color(125, 0, 0, 0));
+    FillRound(g, RectF(x, y, mw, mh), 12, Panel(250));
+    StrokeRound(g, RectF(x + 0.5f, y + 0.5f, mw - 1, mh - 1), 12, Color(195, 42, 47, 58), 1.f);
 
-    // Top 62px gradient header (entire header draggable EXCEPT language pill)
+    // Top 62px calm graphite header (entire header draggable EXCEPT language pill & links)
     float hh = 62.f;
-    LinearGradientBrush grad(PointF(x, y), PointF(x + mw, y), Accent(110), Color(20, 139, 108, 255));
+    LinearGradientBrush grad(PointF(x, y), PointF(x, y + hh), Color(255, 26, 29, 36), Color(255, 20, 23, 29));
     {
         GraphicsPath p; float d = 24.f;
         p.AddArc(x, y, d, d, 180, 90);
@@ -102,24 +145,55 @@ static void DrawMenu(Graphics& g, int w, int h) {
         p.CloseFigure();
         g.FillPath(&grad, &p);
     }
-    FillRound(g, RectF(x + 1, y + hh - 1, mw - 2, 1), 0.5f, Color(90, 255, 255, 255));
-    Text(g, L"DEADZONE MOD", RectF(x + 22, y + 6, 300, 50), TextC(), g_fontB);
+    FillRound(g, RectF(x + 1, y + hh - 1, mw - 2, 1), 0.5f, Color(180, 38, 43, 54));
+    Text(g, L"DEADZONE MOD", RectF(x + 22, y + 6, 224, 50), TextC(), g_fontB);
+
+    // Free open-source badge + GitHub Repo icon + Bug Report button (excluded from header drag)
+    float freeX = x + 250.f, freeY = y + 17.f, freeW = 166.f, freeH = 28.f;
+    {
+        FillRound(g, RectF(freeX, freeY, freeW, freeH), 14.f, Color(235, 20, 38, 32));
+        StrokeRound(g, RectF(freeX + 0.5f, freeY + 0.5f, freeW - 1.f, freeH - 1.f), 14.f, Color(150, 76, 195, 138), 1.f);
+        Text(g, T(L"免费开源 · 严禁倒卖", L"免費開源 · 嚴禁倒賣", L"FREE · NO RESALE"),
+             RectF(freeX + 4.f, freeY, freeW - 8.f, freeH), Color(255, 118, 214, 166), g_fontXS, true);
+    }
+    float ghX = freeX + freeW + 10.f, ghY = y + 13.f, ghW = 36.f, ghH = 36.f;
+    {
+        bool hov = MouseIn(ghX, ghY, ghW, ghH);
+        FillRound(g, RectF(ghX, ghY, ghW, ghH), 9.f, hov ? Color(255, 40, 46, 58) : Color(255, 28, 32, 41));
+        StrokeRound(g, RectF(ghX + 0.5f, ghY + 0.5f, ghW - 1.f, ghH - 1.f), 9.f,
+                    hov ? Accent(190) : Color(145, 48, 54, 68), 1.f);
+        DrawGitHubIcon(g, ghX + ghW * 0.5f, ghY + ghH * 0.5f, 9.5f, hov ? ValueC() : TextC());
+        if (hov) { g_tooltipText = T(L"打开 GitHub 项目仓库", L"開啟 GitHub 專案倉庫", L"Open GitHub Repository"); g_tooltipX = ghX; g_tooltipY = ghY + ghH + 6.f; }
+        if (Clicked(ghX, ghY, ghW, ghH)) OpenExternalUrl(L"https://github.com/cxk-web/deadzone-mod");
+    }
+    float bugX = ghX + ghW + 8.f, bugY = y + 13.f, bugW = 114.f, bugH = 36.f;
+    {
+        bool hov = MouseIn(bugX, bugY, bugW, bugH);
+        FillRound(g, RectF(bugX, bugY, bugW, bugH), 9.f, hov ? Color(255, 50, 34, 40) : Color(255, 28, 32, 41));
+        StrokeRound(g, RectF(bugX + 0.5f, bugY + 0.5f, bugW - 1.f, bugH - 1.f), 9.f,
+                    hov ? Color(195, 224, 108, 117) : Color(145, 48, 54, 68), 1.f);
+        DrawBugIcon(g, bugX + 18.f, bugY + bugH * 0.5f, 7.2f, hov ? Color(255, 232, 134, 142) : DimC());
+        Text(g, T(L"反馈 Bug", L"回報 Bug", L"Report Bug"), RectF(bugX + 28.f, bugY, bugW - 34.f, bugH),
+             hov ? Color(255, 240, 184, 190) : TextC(), g_fontXS, true);
+        if (hov) { g_tooltipText = T(L"前往 GitHub 意见区提交 Bug 或建议", L"前往 GitHub 意見區提交 Bug 或建議", L"Submit a bug report or feedback on GitHub Issues"); g_tooltipX = bugX; g_tooltipY = bugY + bugH + 6.f; }
+        if (Clicked(bugX, bugY, bugW, bugH)) OpenExternalUrl(L"https://github.com/cxk-web/deadzone-mod/issues");
+    }
 
     // Top segmented language capsule: [ 简 | 繁 | EN ]
     float lw = 156.f, lh = 36.f;
     float lx = x + mw - 426.f, ly = y + (hh - lh) * 0.5f;
     {
-        FillRound(g, RectF(lx, ly, lw, lh), 11.f, Color(255, 26, 29, 42));
-        StrokeRound(g, RectF(lx + 0.5f, ly + 0.5f, lw - 1.f, lh - 1.f), 11.f, Color(115, 165, 170, 215), 1.f);
+        FillRound(g, RectF(lx, ly, lw, lh), 9.f, Color(255, 24, 28, 36));
+        StrokeRound(g, RectF(lx + 0.5f, ly + 0.5f, lw - 1.f, lh - 1.f), 9.f, Color(145, 48, 54, 68), 1.f);
         static const wchar_t* kLangs[3] = { L"简", L"繁", L"EN" };
         float pad = 3.f, swSeg = (lw - pad * 2.f) / 3.f;
         for (int i = 0; i < 3; ++i) {
             float sxSeg = lx + pad + i * swSeg, sySeg = ly + pad, shSeg = lh - pad * 2.f;
             bool act = (C.uiLang == i), hov = MouseIn(sxSeg, sySeg, swSeg, shSeg);
-            if (act)      FillRound(g, RectF(sxSeg, sySeg, swSeg, shSeg), 8.f, Color(255, 244, 245, 252));
-            else if (hov) FillRound(g, RectF(sxSeg, sySeg, swSeg, shSeg), 8.f, Color(90, 150, 156, 200));
+            if (act)      FillRound(g, RectF(sxSeg, sySeg, swSeg, shSeg), 7.f, Color(255, 34, 52, 82));
+            else if (hov) FillRound(g, RectF(sxSeg, sySeg, swSeg, shSeg), 7.f, Color(255, 36, 41, 52));
             Text(g, kLangs[i], RectF(sxSeg, sySeg, swSeg, shSeg),
-                 act ? Color(255, 22, 24, 36) : (hov ? TextC() : Color(255, 176, 182, 208)),
+                 act ? ValueC() : (hov ? TextC() : DimC()),
                  act ? g_fontSB : g_fontS, true);
             if (Clicked(sxSeg, sySeg, swSeg, shSeg)) {
                 C.uiLang = i;
@@ -136,13 +210,14 @@ static void DrawMenu(Graphics& g, int w, int h) {
         liveEnemyCnt = (int)g_enemySnap.size();
     }
     wchar_t vbuf[64];
-    swprintf(vbuf, 64, T(L"v1.0.5 UE5  |  目标 %d", L"v1.0.5 UE5  |  目標 %d", L"v1.0.5 UE5  |  Targets %d"), liveEnemyCnt);
-    Text(g, vbuf, RectF(x + mw - 262, y + 6, 238, 50), TextC(), g_fontSB, false, true);
+    swprintf(vbuf, 64, T(L"v1.1.0 UE5  |  目标 %d", L"v1.1.0 UE5  |  目標 %d", L"v1.1.0 UE5  |  Targets %d"), liveEnemyCnt);
+    Text(g, vbuf, RectF(x + mw - 262, y + 6, 238, 50), DimC(), g_fontSB, false, true);
 
-    // Header drag trigger (explicitly excluding language capsule)
+    // Header drag trigger (explicitly excluding GitHub/Bug buttons & language capsule)
     {
         bool inLang = (g_clickX >= lx - 2.f && g_clickX <= lx + lw + 2.f && g_clickY >= ly - 2.f && g_clickY <= ly + lh + 2.f);
-        if (!inLang && g_clickLatch && g_clickX >= x && g_clickX <= x + mw && g_clickY >= y && g_clickY <= y + hh) {
+        bool inLinks = (g_clickX >= ghX - 2.f && g_clickX <= bugX + bugW + 2.f && g_clickY >= ghY - 2.f && g_clickY <= ghY + ghH + 2.f);
+        if (!inLang && !inLinks && g_clickLatch && g_clickX >= x && g_clickX <= x + mw && g_clickY >= y && g_clickY <= y + hh) {
             g_clickLatch = false;
             g_menuDragging = true;
             g_menuDragOffX = (float)g_clickX - g_menuX;
@@ -194,21 +269,21 @@ static void DrawMenu(Graphics& g, int w, int h) {
 
     // Left Primary Sidebar (158px)
     float sx = x, sy = y + hh, sw = 158.f, sh = mh - hh;
-    SolidBrush sb(Color(255, 12, 13, 20));
+    SolidBrush sb(Color(255, 15, 17, 22));
     g.FillRectangle(&sb, (REAL)(sx + 1), (REAL)sy, (REAL)(sw - 1), (REAL)(sh - 12));
-    FillRound(g, RectF(sx + 1, sy, sw - 1, sh - 1), 12, Color(255, 12, 13, 20));
+    FillRound(g, RectF(sx + 1, sy, sw - 1, sh - 1), 12, Color(255, 15, 17, 22));
     g.FillRectangle(&sb, (REAL)(sx + sw - 12), (REAL)sy, (REAL)12, (REAL)sh);
-    SolidBrush div(Color(70, 255, 255, 255));
+    SolidBrush div(Color(160, 35, 40, 51));
     g.FillRectangle(&div, (REAL)(sx + sw), (REAL)sy, (REAL)1, (REAL)sh);
 
     for (int i = 0; i < 6; ++i) {
         float iy = sy + 18.f + i * 52.f;
         bool act = (g_mainCat == i), hover = MouseIn(sx + 10.f, iy, sw - 20.f, 44.f);
         if (act) {
-            FillRound(g, RectF(sx + 10.f, iy, sw - 20.f, 44.f), 8.f, Color(255, 42, 40, 76));
-            FillRound(g, RectF(sx + sw - 4.f, iy + 6.f, 3.5f, 32.f), 1.5f, ValueC());
+            FillRound(g, RectF(sx + 10.f, iy, sw - 20.f, 44.f), 8.f, Color(255, 29, 36, 51));
+            FillRound(g, RectF(sx + sw - 4.f, iy + 8.f, 3.f, 28.f), 1.5f, Accent(255));
         } else if (hover) {
-            FillRound(g, RectF(sx + 10.f, iy, sw - 20.f, 44.f), 8.f, Color(255, 28, 31, 44));
+            FillRound(g, RectF(sx + 10.f, iy, sw - 20.f, 44.f), 8.f, Color(255, 24, 28, 36));
         }
         Text(g, T(kNav[i].sc, kNav[i].tc, kNav[i].en), RectF(sx + 14.f, iy, sw - 28.f, 44.f),
              act ? ValueC() : (hover ? TextC() : DimC()), act ? g_fontSB : g_font, true);
@@ -228,9 +303,9 @@ static void DrawMenu(Graphics& g, int w, int h) {
 
     // Top Horizontal Sub-Tab Bar (46px)
     float subX = x + sw + 1.f, subY = sy, subW = mw - sw - 2.f, subH = 46.f;
-    SolidBrush subBg(Color(255, 16, 18, 27));
+    SolidBrush subBg(Color(255, 20, 23, 29));
     g.FillRectangle(&subBg, (REAL)subX, (REAL)subY, (REAL)subW, (REAL)subH);
-    FillRound(g, RectF(subX, subY + subH - 1.f, subW, 1.f), 0.5f, Color(65, 255, 255, 255));
+    FillRound(g, RectF(subX, subY + subH - 1.f, subW, 1.f), 0.5f, Color(160, 35, 40, 51));
     {
         const auto& cat = kNav[g_mainCat];
         float curX = subX + 18.f;
@@ -238,9 +313,9 @@ static void DrawMenu(Graphics& g, int w, int h) {
             const wchar_t* lb = T(cat.subs[i].sc, cat.subs[i].tc, cat.subs[i].en);
             float tw = std::max(106.f, EstTextWidth(lb, 9.2f) + 28.f);
             bool act = (g_catSub[g_mainCat] == i), hov = MouseIn(curX, subY + 4.f, tw, subH - 8.f);
-            if (hov && !act) FillRound(g, RectF(curX, subY + 6.f, tw, subH - 12.f), 6.f, Color(255, 28, 32, 48));
-            Text(g, lb, RectF(curX, subY, tw, subH - 2.f), act ? TextC() : (hov ? DimC() : Color(255, 152, 158, 186)), act ? g_fontSB : g_fontS, true);
-            if (act) FillRound(g, RectF(curX + 10.f, subY + subH - 3.5f, tw - 20.f, 3.f), 1.5f, TextC());
+            if (hov && !act) FillRound(g, RectF(curX, subY + 6.f, tw, subH - 12.f), 6.f, Color(255, 30, 34, 43));
+            Text(g, lb, RectF(curX, subY, tw, subH - 2.f), act ? TextC() : (hov ? TextC() : DimC()), act ? g_fontSB : g_fontS, true);
+            if (act) FillRound(g, RectF(curX + 12.f, subY + subH - 3.f, tw - 24.f, 2.5f), 1.2f, Accent(255));
             if (Clicked(curX, subY, tw, subH)) {
                 g_catSub[g_mainCat] = i;
                 g_tab = cat.subs[i].pageId;
